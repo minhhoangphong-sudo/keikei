@@ -1,0 +1,157 @@
+"""Turn Discord images, emojis, stickers and GIFs into pictures the AI can see."""
+import asyncio, base64, io, re
+
+from urllib.parse import urlparse
+
+import aiohttp
+import av
+from PIL import Image
+
+EMOJI = re.compile(r"<(a?):(\w+):(\d+)>")
+MAX_BYTES = 8 * 1024 * 1024
+MAX_PICTURES = 4
+FRAMES = 8
+GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
+
+
+def readable(text):
+    """<:name:123> becomes :name:"""
+    return EMOJI.sub(r":\2:", text)
+
+
+def describe(m):
+    """Message text plus short notes about its media, for chat history."""
+    notes = [f"[sticker: {s.name}]" for s in m.stickers]
+    notes += [f"[file: {a.filename}]" for a in m.attachments]
+    return " ".join([readable(m.content), *notes]).strip()
+
+
+def sources(m):
+    """(label, url) pairs for everything visual in one message."""
+    found = []
+    for a in m.attachments:
+        if (a.content_type or "").startswith("image/"):
+            found.append((f"image {a.filename}", a.url))
+    for s in m.stickers:
+        found.append((f"sticker {s.name}", s.url))
+    for animated, name, eid in EMOJI.findall(m.content):
+        ext = "gif" if animated else "png"
+        found.append((f"custom emoji :{name}:",
+                      f"https://cdn.discordapp.com/emojis/{eid}.{ext}"))
+    for e in m.embeds:  # GIF links and image links
+        if e.type == "gifv":
+            # Tenor and similar send the animation as a short video.
+            url = e.video.proxy_url
+            host = urlparse(e.video.url or "").hostname or ""
+            if not url and any(host == h or host.endswith("." + h) for h in GIF_HOSTS):
+                url = e.video.url
+            url = url or e.thumbnail.proxy_url
+            if url:
+                found.append(("linked GIF", url))
+        elif e.type == "image":
+            url = e.thumbnail.proxy_url or e.image.proxy_url
+            if url:
+                found.append(("linked image", url))
+    return found
+
+
+def picks(total):
+    """Evenly spaced frame numbers."""
+    return sorted({total * k // FRAMES for k in range(FRAMES)})
+
+
+def video_frames(data):
+    with av.open(io.BytesIO(data)) as video:  # first pass: count
+        total = min(sum(1 for _ in video.decode(video=0)), 900)
+    wanted, frames = set(picks(total)), []
+    with av.open(io.BytesIO(data)) as video:
+        for i, frame in enumerate(video.decode(video=0)):
+            if i >= total:
+                break
+            if i in wanted:
+                img = frame.to_image().convert("RGBA")
+                img.thumbnail((384, 384))
+                frames.append(img)
+    return frames
+
+
+def lottie_frames(data):
+    from rlottie_python import LottieAnimation
+    anim = LottieAnimation.from_data(data.decode("utf-8"))
+    total = anim.lottie_animation_get_totalframe()
+    return [anim.render_pillow_frame(frame_num=i).convert("RGBA")
+            for i in picks(total)]
+
+
+def to_data_url(data):
+    """Return (data_url, animated). Animations become a grid of frames."""
+    if data.lstrip()[:1] == b"{":
+        frames = lottie_frames(data)
+    elif data[4:8] == b"ftyp" or data[:4] == b"\x1a\x45\xdf\xa3":  # MP4, WebM
+        frames = video_frames(data)
+    else:
+        img = Image.open(io.BytesIO(data))
+        frames = []
+        for i in picks(getattr(img, "n_frames", 1)):
+            img.seek(i)
+            frames.append(img.convert("RGBA"))
+    size = 768 if len(frames) == 1 else 384
+    for f in frames:
+        f.thumbnail((size, size))
+    cols = min(4, len(frames))
+    rows = (len(frames) + cols - 1) // cols
+    w, h = frames[0].size
+    sheet = Image.new("RGB", (w * cols, h * rows), "white")
+    for i, f in enumerate(frames):
+        sheet.paste(f, (w * (i % cols), h * (i // cols)), f)
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=85)
+    url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
+    return url, len(frames) > 1
+
+
+async def collect(message, session):
+    """Content parts for the message and the one it replies to."""
+    messages = [message]
+    ref = message.reference
+    if ref and ref.message_id:
+        try:
+            old = ref.resolved or await message.channel.fetch_message(ref.message_id)
+            if hasattr(old, "attachments"):
+                messages.append(old)
+        except Exception as e:
+            print("could not fetch replied message:", repr(e))
+
+    # Discord adds link previews (GIFs) a moment after the message arrives.
+    if "http" in message.content and not message.embeds:
+        await asyncio.sleep(2)
+        try:
+            messages[0] = await message.channel.fetch_message(message.id)
+        except Exception as e:
+            print("could not refetch message:", repr(e))
+
+    parts, count, seen = [], 0, set()
+    for n, m in enumerate(messages):
+        where = "this message" if n == 0 else "the message being replied to"
+        for label, url in sources(m):
+            if count >= MAX_PICTURES or url in seen:
+                continue
+            seen.add(url)
+            try:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                    r.raise_for_status()
+                    data = await r.content.read(MAX_BYTES + 1) if (
+                        r.content_length is None) else None
+                    if data is None and r.content_length <= MAX_BYTES:
+                        data = await r.read()
+                if not data or len(data) > MAX_BYTES:
+                    continue
+                data_url, animated = await asyncio.to_thread(to_data_url, data)
+            except Exception as e:
+                print(f"could not read {label}:", repr(e))
+                continue
+            note = ", animation shown as frames, read left to right then top to bottom" if animated else ""
+            parts.append({"type": "text", "text": f"[{label} from {where}{note}]"})
+            parts.append({"type": "image_url", "image_url": {"url": data_url}})
+            count += 1
+    return parts
