@@ -90,6 +90,18 @@ async def db(sql, *args):
             for row in result["response"]["result"]["rows"]]
 
 
+def fix_emoji_markup(text, guild):
+    """Repair malformed ID-only emoji tokens using this server's emoji list."""
+    if guild is None:
+        return text
+    by_id = {str(emoji.id): str(emoji) for emoji in guild.emojis}
+    # The model sometimes confuses emoji IDs with mention syntax: <:@123:>.
+    return re.sub(
+        r"<a?:@(\d+):>",
+        lambda match: by_id.get(match.group(1), ""),
+        text)
+
+
 def scope_of(guild):
     return str(guild.id) if guild else "dm"
 
@@ -337,7 +349,8 @@ async def ask_llm(message):
     real = {k: i for i, k in keys.items()}
     answer = re.sub(r"<@!?(\w+)>", lambda m: f"<@{real[m[1]]}>"
                     if m[1] in real else "@someone", answer)
-    return re.sub(r"\{id:(u\d+)\}", lambda m: real.get(m[1], "unknown"), answer)
+    answer = re.sub(r"\{id:(u\d+)\}", lambda m: real.get(m[1], "unknown"), answer)
+    return fix_emoji_markup(answer, message.guild)
 
 
 def shorten(text, limit=2000):
