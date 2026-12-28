@@ -91,14 +91,22 @@ async def db(sql, *args):
 
 
 def fix_emoji_markup(text, guild):
-    """Repair malformed ID-only emoji tokens using this server's emoji list."""
+    """Repair malformed custom emoji tokens by ID or by name."""
     if guild is None:
         return text
     by_id = {str(emoji.id): str(emoji) for emoji in guild.emojis}
-    # The model sometimes confuses emoji IDs with mention syntax: <:@123:>.
-    return re.sub(
-        r"<a?:@(?:\w+:)?(\d+)>",
+    by_name = {emoji.name.lower(): str(emoji) for emoji in guild.emojis}
+
+    # Repair forms such as <:@EmojiName:123>, <:@123:>, and <@123>.
+    text = re.sub(
+        r"<a?:@(?:\\w+:)?(\\d+):?>",
         lambda match: by_id.get(match.group(1), ""),
+        text)
+
+    # Repair name-only forms such as <:EmojiName:> or <a:EmojiName:>.
+    return re.sub(
+        r"<a?:([A-Za-z0-9_]+):>",
+        lambda match: by_name.get(match.group(1).lower(), ""),
         text)
 
 
