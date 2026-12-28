@@ -55,6 +55,13 @@ class Bot(discord.Client):
         await db("""CREATE TABLE IF NOT EXISTS messages(
             id TEXT PRIMARY KEY, guild TEXT, channel TEXT,
             author TEXT, name TEXT, content TEXT)""")
+        # Existing rows are preserved as important because we cannot know
+        # whether Kei replied to them before this feature was added.
+        try:
+            await db("ALTER TABLE messages ADD COLUMN important INTEGER NOT NULL DEFAULT 1")
+        except RuntimeError as e:
+            if "duplicate column name" not in str(e).lower():
+                raise
         await db("""CREATE TABLE IF NOT EXISTS cleared(
             user TEXT, scope TEXT, upto TEXT, PRIMARY KEY(user, scope))""")
         await db("CREATE TABLE IF NOT EXISTS debug(user TEXT PRIMARY KEY)")
@@ -85,11 +92,29 @@ def scope_of(guild):
     return str(guild.id) if guild else "dm"
 
 
+async def trim_unimportant(scope):
+    """Keep only the 100 newest messages Kei has not replied to per scope."""
+    await db(
+        "DELETE FROM messages WHERE guild=? AND important=0 "
+        "AND id NOT IN (SELECT id FROM messages WHERE guild=? AND important=0 "
+        "ORDER BY CAST(id AS INTEGER) DESC LIMIT 100)",
+        scope, scope)
+
+
 async def save(m):
     if m.content:
-        await db("INSERT OR REPLACE INTO messages VALUES(?,?,?,?,?,?)",
-                 m.id, scope_of(m.guild), m.channel.id, m.author.id,
-                 m.author.display_name, m.content)
+        await db(
+            "INSERT OR REPLACE INTO messages "
+            "(id, guild, channel, author, name, content, important) "
+            "VALUES(?,?,?,?,?,?,0)",
+            m.id, scope_of(m.guild), m.channel.id, m.author.id,
+            m.author.display_name, m.content)
+        await trim_unimportant(scope_of(m.guild))
+
+
+async def mark_replied(message):
+    """Keep messages Kei actually answered, regardless of the rolling limit."""
+    await db("UPDATE messages SET important=1 WHERE id=?", message.id)
 
 
 def public_channels(guild):
@@ -335,11 +360,14 @@ async def on_message(message):
         async with message.channel.typing():
             answer = await ask_llm(message)
         await message.reply(shorten(answer))
+        await mark_replied(message)
     except LLMError:
         await message.reply("The AI service is busy or out of quota. Try again later.")
+        await mark_replied(message)
     except Exception as e:
         print("reply failed:", repr(e))
         await message.reply("Something went wrong, try again in a minute.")
+        await mark_replied(message)
 
 
 @bot.event
