@@ -155,3 +155,56 @@ async def collect(message, session):
             parts.append({"type": "image_url", "image_url": {"url": data_url}})
             count += 1
     return parts
+
+async def emoji_catalog(guild, session, limit=8):
+    """Describe usable server emojis and attach visual previews for the model."""
+    if guild is None:
+        return "", []
+
+    emojis = []
+    for emoji in guild.emojis:
+        try:
+            usable = emoji.is_usable()
+        except AttributeError:
+            usable = emoji.available
+        if usable:
+            emojis.append(emoji)
+
+    if not emojis:
+        return "\\n\\nNo usable custom server emojis are available.", []
+
+    lines = ["Usable custom emojis in this server (use the exact markup shown):"]
+    for emoji in emojis[:80]:
+        token = str(emoji)
+        kind = "animated" if emoji.animated else "static"
+        lines.append(f"- {emoji.name}: {token} ({kind}, ID {emoji.id})")
+    if len(emojis) > 80:
+        lines.append(f"- Plus {len(emojis) - 80} more; only the first 80 are listed.")
+
+    parts = []
+    for emoji in emojis[:limit]:
+        try:
+            async with session.get(
+                    str(emoji.url), timeout=aiohttp.ClientTimeout(total=15)) as r:
+                r.raise_for_status()
+                data = await r.content.read(MAX_BYTES + 1)
+            if not data or len(data) > MAX_BYTES:
+                continue
+            data_url, animated = await asyncio.to_thread(to_data_url, data)
+            animation_note = (
+                " Animated preview is a contact sheet of sampled frames."
+                if animated else "")
+            parts.append({
+                "type": "text",
+                "text": (f"[Visual preview for {emoji.name}: {str(emoji)}."
+                         f"{animation_note}]")
+            })
+            parts.append({
+                "type": "image_url",
+                "image_url": {"url": data_url}
+            })
+        except Exception as e:
+            print(f"could not preview custom emoji {emoji.name}:", repr(e))
+
+    return "\\n".join(lines), parts
+
