@@ -97,7 +97,7 @@ def fix_emoji_markup(text, guild):
     by_id = {str(emoji.id): str(emoji) for emoji in guild.emojis}
     # The model sometimes confuses emoji IDs with mention syntax: <:@123:>.
     return re.sub(
-        r"<a?:@(\d+):>",
+        r"<a?:@(?:\w+:)?(\d+)>",
         lambda match: by_id.get(match.group(1), ""),
         text)
 
