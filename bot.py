@@ -99,7 +99,7 @@ def fix_emoji_markup(text, guild):
 
     # Repair forms such as <:@EmojiName:123>, <:@123:>, and <@123>.
     text = re.sub(
-        r"<a?:@(?:\\w+:)?(\\d+):?>",
+        r"<a?:@(?:\w+:)?(\d+):?>",
         lambda match: by_id.get(match.group(1), ""),
         text)
 
