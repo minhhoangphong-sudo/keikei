@@ -6,7 +6,7 @@ def shorten(text, limit=2000):
     if len(text) <= limit:
         return text
     head = text[:limit]
-    for marker in ("\\n\\n", "\\n", ". ", "! ", "? ", "。", " "):
+    for marker in ("\n\n", "\n", ". ", "! ", "? ", "。", " "):
         index = head.rfind(marker)
         if index > limit // 2:
             return head[:index + len(marker)].rstrip()
