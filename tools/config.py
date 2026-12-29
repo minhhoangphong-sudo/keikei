@@ -11,7 +11,7 @@ FALLBACKS = os.getenv("LLM_FALLBACK_MODELS", "auto:smart,auto:fast,auto:reliable
 MODELS = list(dict.fromkeys(m.strip() for m in [LLM_MODEL, *FALLBACKS.split(",")] if m.strip()))
 DB_URL = os.environ["TURSO_DATABASE_URL"].replace("libsql://", "https://").rstrip("/")
 DB_TOKEN = os.environ["TURSO_AUTH_TOKEN"]
-SUPERUSERS = set(re.findall(r"\\d+", os.getenv("SUPERUSER_ID", "")))
+SUPERUSERS = set(re.findall(r"\d+", os.getenv("SUPERUSER_ID", "")))
 PERSONALITY = Path(__file__).resolve().parent.parent / "personality.md"
 
 RULES = """You are chatting in a Discord server.
