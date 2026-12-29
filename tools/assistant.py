@@ -1,4 +1,5 @@
 """Build model context and generate a reply for a Discord message."""
+import asyncio
 import re
 from datetime import datetime, timezone
 
@@ -60,13 +61,20 @@ async def ask_llm(message, session):
             f"Reply to {message.author.display_name}: {hide(vision.describe(message))}")
     system += f"\nToday is {datetime.now(timezone.utc).date()}."
     question = re.sub(r"<@!?\d+>", "", vision.describe(message)).strip()
-    if question:
-        user += await research(session, question, hide(lines(history[:6])))
 
-    emoji_text, emoji_previews = await vision.emoji_catalog(message.guild, session)
+    async def search():
+        if not question:
+            return ""
+        return await research(session, question, hide(lines(history[:6])))
+
+    # These don't depend on each other, so run them at the same time.
+    found, (emoji_text, emoji_previews), pictures = await asyncio.gather(
+        search(),
+        vision.emoji_catalog(message.guild, session),
+        vision.collect(message, session))
+    user += found
     if emoji_text:
         user += "\n\n" + emoji_text
-    pictures = await vision.collect(message, session)
     visual_parts = [*pictures, *emoji_previews]
     chat_messages = [
         {"role": "system", "content": system},
