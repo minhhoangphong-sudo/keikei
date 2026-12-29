@@ -8,14 +8,14 @@ import aiohttp
 
 from .config import LLM_KEY, LLM_URL, MODELS
 
-BROKEN_PING = re.compile(r"<@[!&]?\\w*(?![\\w>])")
+BROKEN_PING = re.compile(r"<@[!&]?\w*(?![\w>])")
 SEARCH_TOOL = {"type": "function", "function": {
     "name": "web_search",
     "description": "Search the web for current or uncertain facts.",
     "parameters": {"type": "object", "required": ["query"],
                    "properties": {"query": {"type": "string"}}}}}
 ASKS_SEARCH = re.compile(
-    r"search|google|look\\s+(it\\s+)?up|tìm kiếm|tra cứu|tra google|検索|調べ", re.I)
+    r"search|google|look\s+(it\s+)?up|tìm kiếm|tra cứu|tra google|検索|調べ", re.I)
 PLANNER = """Decide whether answering the newest message needs a web search.
 It does for recent or changeable facts (news, prices, versions, game updates, who holds a role), for specific facts that could be wrong from memory, and when the user asks to search.
 It does not for casual chat, feelings, jokes, or questions about this chat.
@@ -39,8 +39,8 @@ async def web_search(session, query):
         print("search failed:", repr(error))
         return "Search is unavailable. Tell the user you could not check."
     print(f"searched {query!r}: {len(results)} results")
-    return "\\n\\n".join(
-        f"{item.get('title')}\\n{item.get('url')}\\n{(item.get('content') or '')[:800]}"
+    return "\n\n".join(
+        f"{item.get('title')}\n{item.get('url')}\n{(item.get('content') or '')[:800]}"
         for item in results) or "No results."
 
 
@@ -93,7 +93,7 @@ async def research(session, question, context):
     try:
         query = await chat(session, "auto:fast", [
             {"role": "system", "content": PLANNER.format(today=datetime.now(timezone.utc).date())},
-            {"role": "user", "content": f"{context}\\n\\nNewest message: {question}"}], max_searches=0)
+            {"role": "user", "content": f"{context}\n\nNewest message: {question}"}], max_searches=0)
         query = query.strip().strip('"')[:200]
     except (LLMError, aiohttp.ClientError, asyncio.TimeoutError,
             KeyError, IndexError, ValueError) as error:
@@ -103,4 +103,4 @@ async def research(session, question, context):
             return ""
         query = question[:200]
     results = await web_search(session, query)
-    return f"\\n\\nWeb search results for {query!r}:\\n{results}"
+    return f"\n\nWeb search results for {query!r}:\n{results}"
