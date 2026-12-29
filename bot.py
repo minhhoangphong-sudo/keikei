@@ -12,7 +12,7 @@ from tools.assistant import ask_llm
 from tools.commands import register_commands
 from tools.config import SUPERUSERS, TOKEN
 from tools.storage import db, mark_replied, save, set_session, setup_schema
-from tools.text import shorten
+from tools.text import split_message
 
 
 class KeiBot(discord.Client):
@@ -63,7 +63,10 @@ async def on_message(message):
     try:
         async with message.channel.typing():
             answer = await ask_llm(message, bot.http_session)
-        await message.reply(shorten(answer))
+        first, *rest = split_message(answer) or ["..."]
+        await message.reply(first)
+        for part in rest:
+            await message.channel.send(part)
         await mark_replied(message)
     except LLMError:
         await message.reply("The AI service is busy or out of quota. Try again later.")
