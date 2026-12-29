@@ -20,7 +20,7 @@ async def ask_llm(message, session):
 
     def hide(text):
         text = BROKEN_PING.sub("", text)
-        return re.sub(r"<@!?(\\d+)>",
+        return re.sub(r"<@!?(\d+)>",
                       lambda match: f"<@{keys[match[1]]}>" if match[1] in keys else "@someone", text)
 
     for user in [message.author, *message.mentions]:
@@ -50,22 +50,22 @@ async def ask_llm(message, session):
         old.append((name, content[:300]))
 
     def lines(items):
-        return "\\n".join(f"{name}: {hide(vision.readable(content))}"
+        return "\n".join(f"{name}: {hide(vision.readable(content))}"
                          for name, content in reversed(items))
 
-    system = (f"{hide(personality())}\\n\\n{RULES}\\n\\nPeople:\\n"
-              + "\\n".join(f"{names[user_id]} = {key}" for user_id, key in keys.items()))
-    user = (f"Older saved messages:\\n{lines(old)}\\n\\n"
-            f"Recent chat:\\n{lines(history)}\\n\\n"
+    system = (f"{hide(personality())}\n\n{RULES}\n\nPeople:\n"
+              + "\n".join(f"{names[user_id]} = {key}" for user_id, key in keys.items()))
+    user = (f"Older saved messages:\n{lines(old)}\n\n"
+            f"Recent chat:\n{lines(history)}\n\n"
             f"Reply to {message.author.display_name}: {hide(vision.describe(message))}")
-    system += f"\\nToday is {datetime.now(timezone.utc).date()}."
-    question = re.sub(r"<@!?\\d+>", "", vision.describe(message)).strip()
+    system += f"\nToday is {datetime.now(timezone.utc).date()}."
+    question = re.sub(r"<@!?\d+>", "", vision.describe(message)).strip()
     if question:
         user += await research(session, question, hide(lines(history[:6])))
 
     emoji_text, emoji_previews = await vision.emoji_catalog(message.guild, session)
     if emoji_text:
-        user += "\\n\\n" + emoji_text
+        user += "\n\n" + emoji_text
     pictures = await vision.collect(message, session)
     visual_parts = [*pictures, *emoji_previews]
     chat_messages = [
@@ -78,12 +78,12 @@ async def ask_llm(message, session):
         if not visual_parts:
             raise
         chat_messages[1]["content"] = (
-            user + "\\n\\n(Visual previews were sent but you could not view them. "
+            user + "\n\n(Visual previews were sent but you could not view them. "
             "Do not claim to have inspected them.)")
         answer = await complete(session, chat_messages)
 
     real = {key: user_id for user_id, key in keys.items()}
-    answer = re.sub(r"<@!?(\\w+)>",
+    answer = re.sub(r"<@!?(\w+)>",
                     lambda match: f"<@{real[match[1]]}>" if match[1] in real else "@someone", answer)
-    answer = re.sub(r"\\{id:(u\\d+)\\}", lambda match: real.get(match[1], "unknown"), answer)
+    answer = re.sub(r"\{id:(u\d+)\}", lambda match: real.get(match[1], "unknown"), answer)
     return fix_emoji_markup(answer, message.guild)
