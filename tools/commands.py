@@ -58,7 +58,7 @@ def register_commands(bot, superusers):
             if len(page) + len(entry) > 3800:
                 pages.append(page)
                 page = ""
-            page += entry + "\\n\\n"
+            page += entry + "\n\n"
         pages.append(page)
         for number, page_text in enumerate(pages, 1):
             embed = discord.Embed(title=f"{title} ({number}/{len(pages)})",
@@ -79,12 +79,12 @@ def register_commands(bot, superusers):
             for guild in bot.guilds:
                 joined = guild.me.joined_at if guild.me else None
                 entries.append(
-                    f"**{discord.utils.escape_markdown(guild.name)}**\\n"
-                    f"ID: `{guild.id}`\\nOwner: <@{guild.owner_id}> (`{guild.owner_id}`)\\n"
-                    f"Members: {guild.member_count}\\n"
-                    f"Channels: {len(guild.text_channels)} text, {len(guild.voice_channels)} voice\\n"
-                    f"Roles: {len(guild.roles)}, boost level {guild.premium_tier}\\n"
-                    f"Created: {discord.utils.format_dt(guild.created_at, 'D')}\\n"
+                    f"**{discord.utils.escape_markdown(guild.name)}**\n"
+                    f"ID: `{guild.id}`\nOwner: <@{guild.owner_id}> (`{guild.owner_id}`)\n"
+                    f"Members: {guild.member_count}\n"
+                    f"Channels: {len(guild.text_channels)} text, {len(guild.voice_channels)} voice\n"
+                    f"Roles: {len(guild.roles)}, boost level {guild.premium_tier}\n"
+                    f"Created: {discord.utils.format_dt(guild.created_at, 'D')}\n"
                     f"Bot joined: {discord.utils.format_dt(joined, 'D') if joined else 'unknown'}")
             await send_list(interaction, f"Servers: {len(bot.guilds)}", entries)
 
@@ -96,7 +96,7 @@ def register_commands(bot, superusers):
                 "FROM messages WHERE guild='dm' AND author<>? "
                 "GROUP BY author ORDER BY 4 DESC", bot.user.id)
             entries = [
-                f"**{discord.utils.escape_markdown(name)}** (`{author}`)\\n"
+                f"**{discord.utils.escape_markdown(name)}** (`{author}`)\n"
                 f"Saved messages: {count}, last: "
                 f"{discord.utils.format_dt(discord.utils.snowflake_time(int(last)), 'R')}"
                 for author, name, count, last in rows]
