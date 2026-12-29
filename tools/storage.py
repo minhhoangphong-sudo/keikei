@@ -76,7 +76,7 @@ def public_channels(guild):
 
 async def recall(message):
     text = re.sub(r"<[^>]+>", " ", message.content).lower()
-    words = sorted(set(re.findall(r"\\w{3,}", text)), key=len, reverse=True)[:5]
+    words = sorted(set(re.findall(r"\w{3,}", text)), key=len, reverse=True)[:5]
     if not words:
         return []
     where = " OR ".join(["content LIKE ?"] * len(words))
