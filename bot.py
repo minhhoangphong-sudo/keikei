@@ -4,6 +4,7 @@ import os
 
 import aiohttp
 import discord
+from discord import app_commands
 from aiohttp import web
 
 from tools.ai import LLMError
@@ -22,7 +23,7 @@ class KeiBot(discord.Client):
             intents=intents,
             allowed_mentions=discord.AllowedMentions(
                 everyone=False, roles=False, users=True, replied_user=False))
-        self.tree = discord.app_commands.CommandTree(self)
+        self.tree = app_commands.CommandTree(self)
         self.http_session = None
 
     async def setup_hook(self):
