@@ -171,7 +171,7 @@ async def emoji_catalog(guild, session, limit=8):
             emojis.append(emoji)
 
     if not emojis:
-        return "\\n\\nNo usable custom server emojis are available.", []
+        return "\n\nNo usable custom server emojis are available.", []
 
     lines = ["Usable custom emojis in this server (use the exact markup shown):"]
     for emoji in emojis[:80]:
@@ -206,5 +206,5 @@ async def emoji_catalog(guild, session, limit=8):
         except Exception as e:
             print(f"could not preview custom emoji {emoji.name}:", repr(e))
 
-    return "\\n".join(lines), parts
+    return "\n".join(lines), parts
 
