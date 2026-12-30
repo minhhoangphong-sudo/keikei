@@ -14,6 +14,7 @@ MAX_TOTAL_BYTES = max(1, int(os.getenv("VISION_MAX_TOTAL_MB", "48"))) * 1024 * 1
 MAX_PICTURES = max(1, int(os.getenv("VISION_MAX_IMAGES", "10")))
 MAX_FRAMES = max(4, min(16, int(os.getenv("VISION_MAX_FRAMES", "12"))))
 STATIC_MAX_SIDE = max(1024, min(4096, int(os.getenv("VISION_STATIC_MAX_SIDE", "3072"))))
+MAX_ENCODED_IMAGE_BYTES = max(1, int(os.getenv("VISION_MAX_ENCODED_IMAGE_MB", "8"))) * 1024 * 1024
 ANIMATED_FRAME_SIDE = max(384, min(768, int(os.getenv("VISION_ANIMATED_FRAME_SIDE", "512"))))
 GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
 
@@ -91,28 +92,57 @@ def lottie_frames(data):
             for i in picks(total)]
 
 
+def _encode_image(image, animated=False):
+    """Encode an image within the gateway's request-size budget."""
+    if not animated:
+        image = image.convert("RGBA")
+        image.thumbnail((STATIC_MAX_SIDE, STATIC_MAX_SIDE), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "PNG", optimize=True)
+        encoded = base64.b64encode(out.getvalue())
+        if len(encoded) <= MAX_ENCODED_IMAGE_BYTES:
+            return "data:image/png;base64," + encoded.decode()
+
+        # PNG can expand dramatically for photographs. Use high-quality JPEG
+        # only when needed to stay within the hosted gateway's payload budget.
+        rgb = Image.new("RGB", image.size, "white")
+        rgb.paste(image, mask=image.getchannel("A"))
+        for side in (STATIC_MAX_SIDE, 2560, 2048, 1600, 1280):
+            candidate = rgb.copy()
+            candidate.thumbnail((side, side), Image.Resampling.LANCZOS)
+            for quality in (94, 90, 86):
+                out = io.BytesIO()
+                candidate.save(out, "JPEG", quality=quality, optimize=True)
+                encoded = base64.b64encode(out.getvalue())
+                if len(encoded) <= MAX_ENCODED_IMAGE_BYTES:
+                    print(f"vision image encoded as JPEG ({candidate.width}x{candidate.height}, q={quality}) to fit request budget")
+                    return "data:image/jpeg;base64," + encoded.decode()
+        raise ValueError("encoded image exceeds configured request-size budget")
+
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=90, optimize=True)
+    encoded = base64.b64encode(out.getvalue())
+    if len(encoded) > MAX_ENCODED_IMAGE_BYTES:
+        raise ValueError("animated preview exceeds configured request-size budget")
+    return "data:image/jpeg;base64," + encoded.decode()
+
+
 def to_data_url(data):
     """Return (data_url, animated). Animations become a grid of frames."""
     if data.lstrip()[:1] == b"{":
         frames = lottie_frames(data)
-    elif data[4:8] == b"ftyp" or data[:4] == b"\x1a\x45\xdf\xa3":  # MP4, WebM
+    elif data[4:8] == b"ftyp" or data[:4] == b"\\x1a\\x45\\xdf\\xa3":  # MP4, WebM
         frames = video_frames(data)
     else:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
-        # A single still image should stay a single image. Avoid JPEG
-        # recompression: it can blur text, fine line art, and UI screenshots.
         if getattr(img, "n_frames", 1) == 1:
-            img = img.convert("RGBA")
-            img.thumbnail((STATIC_MAX_SIDE, STATIC_MAX_SIDE), Image.Resampling.LANCZOS)
-            out = io.BytesIO()
-            img.save(out, "PNG", optimize=True)
-            url = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
-            return url, False
+            return _encode_image(img), False
         frames = []
         for i in picks(getattr(img, "n_frames", 1)):
             img.seek(i)
             frames.append(img.convert("RGBA"))
-    # Animated media uses a contact sheet; still images above remain lossless.
+    # Animated media uses a contact sheet; still images retain PNG unless
+    # the encoded payload would exceed the configured gateway budget.
     for frame in frames:
         frame.thumbnail((ANIMATED_FRAME_SIDE, ANIMATED_FRAME_SIDE))
     cols = min(3, len(frames))
@@ -121,10 +151,7 @@ def to_data_url(data):
     sheet = Image.new("RGB", (w * cols, h * rows), "white")
     for i, frame in enumerate(frames):
         sheet.paste(frame, (w * (i % cols), h * (i // cols)), frame)
-    out = io.BytesIO()
-    sheet.save(out, "JPEG", quality=94)
-    url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
-    return url, len(frames) > 1
+    return _encode_image(sheet, animated=True), len(frames) > 1
 
 
 async def collect(message, session):
@@ -181,7 +208,7 @@ async def collect(message, session):
                 "left to right then top to bottom; some in-between motion is omitted"
             ) if animated else ""
             parts.append({"type": "text", "text": f"[{label} from {where}{note}]"})
-            parts.append({"type": "image_url", "image_url": {"url": data_url, "detail": "high"}})
+            parts.append({"type": "image_url", "image_url": {"url": data_url}})
             count += 1
     if skipped:
         parts.append({"type": "text", "text": "[Additional visual items skipped by the configurable image-count or total-size safety budget: " + ", ".join(skipped[:8]) + "]"})
