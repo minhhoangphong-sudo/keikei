@@ -1,5 +1,5 @@
 """Turn Discord images, emojis, stickers and GIFs into pictures the AI can see."""
-import asyncio, base64, io, re
+import asyncio, base64, io, re, os, math
 
 from urllib.parse import urlparse
 
@@ -8,9 +8,13 @@ import av
 from PIL import Image
 
 EMOJI = re.compile(r"<(a?):(\w+):(\d+)>")
-MAX_BYTES = 8 * 1024 * 1024
-MAX_PICTURES = 4
-FRAMES = 6
+# Conservative defaults, overridable by environment for the host/provider.
+MAX_BYTES = max(1, int(os.getenv("VISION_MAX_FILE_MB", "20"))) * 1024 * 1024
+MAX_TOTAL_BYTES = max(1, int(os.getenv("VISION_MAX_TOTAL_MB", "48"))) * 1024 * 1024
+MAX_PICTURES = max(1, int(os.getenv("VISION_MAX_IMAGES", "10")))
+MAX_FRAMES = max(4, min(16, int(os.getenv("VISION_MAX_FRAMES", "12"))))
+STATIC_MAX_SIDE = max(768, min(3072, int(os.getenv("VISION_STATIC_MAX_SIDE", "2048"))))
+ANIMATED_FRAME_SIDE = max(384, min(768, int(os.getenv("VISION_ANIMATED_FRAME_SIDE", "512"))))
 GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
 
 
@@ -55,9 +59,13 @@ def sources(m):
     return found
 
 
-def picks(total):
-    """Evenly spaced frame numbers."""
-    return sorted({total * k // FRAMES for k in range(FRAMES)})
+def picks(total, count=None):
+    """Evenly spaced frame numbers, scaling with animation length."""
+    if total <= 0:
+        return []
+    count = count or min(MAX_FRAMES, max(4, math.ceil(total / 30)))
+    count = min(total, MAX_FRAMES, max(1, count))
+    return sorted({total * k // count for k in range(count)})
 
 
 def video_frames(data):
@@ -70,7 +78,7 @@ def video_frames(data):
                 break
             if i in wanted:
                 img = frame.to_image().convert("RGBA")
-                img.thumbnail((384, 384))
+                img.thumbnail((ANIMATED_FRAME_SIDE, ANIMATED_FRAME_SIDE))
                 frames.append(img)
     return frames
 
@@ -97,7 +105,7 @@ def to_data_url(data):
             frames.append(img.convert("RGBA"))
     # Keep static images substantially larger; animated media uses a readable
     # contact sheet rather than shrinking every frame to a tiny thumbnail.
-    size = 1280 if len(frames) == 1 else 512
+    size = STATIC_MAX_SIDE if len(frames) == 1 else ANIMATED_FRAME_SIDE
     for f in frames:
         f.thumbnail((size, size))
     cols = min(3, len(frames))
@@ -132,23 +140,32 @@ async def collect(message, session):
         except Exception as e:
             print("could not refetch message:", repr(e))
 
-    parts, count, seen = [], 0, set()
+    parts, count, seen, total_bytes = [], 0, set(), 0
+    skipped = []
     for n, m in enumerate(messages):
         where = "this message" if n == 0 else "the message being replied to"
         for label, url in sources(m):
-            if count >= MAX_PICTURES or url in seen:
+            if url in seen:
                 continue
             seen.add(url)
+            if count >= MAX_PICTURES or total_bytes >= MAX_TOTAL_BYTES:
+                skipped.append(label)
+                continue
             try:
-                async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as r:
                     r.raise_for_status()
-                    data = await r.content.read(MAX_BYTES + 1) if (
-                        r.content_length is None) else None
-                    if data is None and r.content_length <= MAX_BYTES:
-                        data = await r.read()
+                    if r.content_length is not None and r.content_length > MAX_BYTES:
+                        skipped.append(f"{label} (per-image size limit)")
+                        continue
+                    data = await r.content.read(MAX_BYTES + 1)
                 if not data or len(data) > MAX_BYTES:
+                    skipped.append(f"{label} (per-image size limit)")
+                    continue
+                if total_bytes + len(data) > MAX_TOTAL_BYTES:
+                    skipped.append(f"{label} (total-size budget)")
                     continue
                 data_url, animated = await asyncio.to_thread(to_data_url, data)
+                total_bytes += len(data)
             except Exception as e:
                 print(f"could not read {label}:", repr(e))
                 continue
@@ -159,9 +176,11 @@ async def collect(message, session):
             parts.append({"type": "text", "text": f"[{label} from {where}{note}]"})
             parts.append({"type": "image_url", "image_url": {"url": data_url}})
             count += 1
+    if skipped:
+        parts.append({"type": "text", "text": "[Additional visual items skipped by the configurable image-count or total-size safety budget: " + ", ".join(skipped[:8]) + "]"})
     return parts
 
-async def emoji_catalog(guild, session, limit=3):
+async def emoji_catalog(guild, session, preview_ids=(), limit=3):
     """Describe usable server emojis and attach visual previews for the model."""
     if guild is None:
         return "", []
@@ -186,8 +205,11 @@ async def emoji_catalog(guild, session, limit=3):
     if len(emojis) > 80:
         lines.append(f"- Plus {len(emojis) - 80} more; only the first 80 are listed.")
 
+    # Preview only emojis actually used in this message; the text catalogue remains available.
+    wanted = set(str(eid) for eid in preview_ids)
     parts = []
-    for emoji in emojis[:limit]:
+    selected = [emoji for emoji in emojis if str(emoji.id) in wanted][:limit]
+    for emoji in selected:
         try:
             async with session.get(
                     str(emoji.url), timeout=aiohttp.ClientTimeout(total=15)) as r:
