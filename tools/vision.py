@@ -5,7 +5,11 @@ from urllib.parse import urlparse
 
 import aiohttp
 import av
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageFile
+
+# Discord/CDN image responses can occasionally be slightly truncated.
+# Pillow can still decode the recoverable pixels instead of discarding the image.
+ImageFile.LOAD_TRUNCATED_IMAGES = True
 
 EMOJI = re.compile(r"<(a?):(\w+):(\d+)>")
 # Conservative defaults, overridable by environment for the host/provider.
@@ -40,7 +44,7 @@ def sources(m):
         content_type = (a.content_type or mimetypes.guess_type(a.filename)[0] or "").lower()
         print(f"vision attachment: filename={a.filename!r}, content_type={a.content_type!r}, inferred_type={content_type!r}, size={a.size}")
         if content_type.startswith("image/"):
-            found.append((f"image {a.filename}", a.proxy_url or a.url))
+            found.append((f"image {a.filename}", a.url or a.proxy_url))
     for s in m.stickers:
         found.append((f"sticker {s.name}", s.url))
     for animated, name, eid in EMOJI.findall(m.content):
