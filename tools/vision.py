@@ -131,7 +131,7 @@ def to_data_url(data):
     """Return (data_url, animated). Animations become a grid of frames."""
     if data.lstrip()[:1] == b"{":
         frames = lottie_frames(data)
-    elif data[4:8] == b"ftyp" or data[:4] == b"\\x1a\\x45\\xdf\\xa3":  # MP4, WebM
+    elif data[4:8] == b"ftyp" or data[:4] == b"\x1a\x45\xdf\xa3":  # MP4, WebM
         frames = video_frames(data)
     else:
         img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
