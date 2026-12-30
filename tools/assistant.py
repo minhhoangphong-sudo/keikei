@@ -98,15 +98,9 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
         {"role": "system", "content": system},
         {"role": "user", "content":
             [{"type": "text", "text": user}, *visual_parts] if visual_parts else user}]
-    try:
-        answer, model_used = await complete(session, chat_messages)
-    except LLMError:
-        if not visual_parts:
-            raise
-        chat_messages[1]["content"] = (
-            user + "\n\n(Visual previews were sent but you could not view them. "
-            "Do not claim to have inspected them.)")
-        answer, model_used = await complete(session, chat_messages)
+    if pictures:
+        print(f"vision request: sending {sum(1 for part in pictures if part.get('type') == 'image_url')} user/replied-message image(s) to model router")
+    answer, model_used = await complete(session, chat_messages)
 
     real = {key: user_id for user_id, key in keys.items()}
     answer = re.sub(r"<@!?(\w+)>",
