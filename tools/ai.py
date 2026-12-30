@@ -52,7 +52,7 @@ async def web_search(session, query):
     return "\n\n".join(blocks) or "No results."
 
 
-async def chat(session, model, messages, max_searches=2):
+async def chat(session, model, messages, max_searches=2, include_model=False):
     messages = list(messages)
     for turn in range(max_searches + 1):
         async with session.post(
@@ -64,7 +64,9 @@ async def chat(session, model, messages, max_searches=2):
             via = response.headers.get("x-routed-via", "unknown")
             if response.status != 200:
                 raise LLMError(f"HTTP {response.status} via {via}: {(await response.text())[:300]}")
-            choice = (await response.json())["choices"][0]
+            payload = await response.json()
+            choice = payload["choices"][0]
+            actual_model = payload.get("model") or via or model
         reply = choice["message"]
         calls = reply.get("tool_calls")
         if calls and turn < max_searches:
@@ -80,7 +82,7 @@ async def chat(session, model, messages, max_searches=2):
         answer = (reply.get("content") or "").strip()
         reason = choice.get("finish_reason")
         if answer and reason in (None, "stop") and not BROKEN_PING.search(answer):
-            return answer
+            return (answer, actual_model) if include_model else answer
         raise LLMError(f"incomplete reply ({reason}) via {via}: {answer[-100:]!r}")
 
 
@@ -89,8 +91,8 @@ async def complete(session, messages):
     problem = "unknown"
     for model in MODELS:
         try:
-            answer = await chat(session, model, messages)
-            return answer, model
+            answer, actual_model = await chat(session, model, messages, include_model=True)
+            return answer, actual_model
         except (LLMError, aiohttp.ClientError, asyncio.TimeoutError,
                 KeyError, IndexError, ValueError) as error:
             problem = repr(error)
