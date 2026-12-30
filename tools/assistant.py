@@ -70,20 +70,22 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
 - Prefer official announcements, official game sites, developer/publisher material, and primary sources. Use reputable secondary sources only when primary sources are unavailable.
 - If sources do not establish the answer, say what could not be verified. If sources disagree, explain the disagreement rather than silently choosing a version.
 - Do not attach a source link to a claim unless that source actually supports the claim. Never fabricate citations or imply that a search result confirmed something it did not.
-- Separate visible observations from guesses when discussing images, but do not let uncertainty prevent a useful answer.
-- ALWAYS inspect and describe the actual supplied image first. If it is visibly readable, give concrete observations about the subject, colors, clothing, pose, objects, and background before attempting identification.
-- Make a best-effort identification when the image contains enough recognizable information. Give the most likely answer and briefly state confidence; if useful, mention one plausible alternative. Do not demand a clearer image merely because absolute certainty is unavailable.
-- Use calibrated wording such as "This looks like...", "I think that's...", or "I'm fairly sure..." when identification is likely but not certain. A tentative, evidence-based answer is better than refusing to answer.
-- Ask for a clearer image only when the supplied visual is genuinely unreadable, missing, corrupted, or too ambiguous to support even a useful description. Never claim that you cannot see details that are plainly visible.
-- If identity is uncertain, still answer what can be established from the image and explain exactly what remains uncertain. Do not fabricate details.
-- The user's actual image or attachment is more important than decorative emoji previews. Analyze the supplied image itself before drawing conclusions.
+- For image questions, treat the pixels in the supplied image as the primary evidence. Do not infer identity, gender, franchise, school, club, personality, or backstory from chat history, roleplay, filenames, or prior assistant claims.
+- First describe only clearly visible features. Then identify a person or character only if distinctive visual evidence supports that identification. If it does not, say that the identity is uncertain; never guess a specific name to satisfy the user.
+- Never claim to see an image "perfectly" or imply certainty you do not have. State confidence plainly and briefly.
+- Do not invent clothing, equipment, colors, pose, objects, or background details. If a detail is unclear, leave it out.
+- Ask for a clearer image only when the supplied visual is genuinely unreadable, missing, corrupted, or too ambiguous to support even a useful description. If the image is readable but identity is uncertain, describe what is visible and explain that identity cannot be established.
+- Do not treat previous bot responses or search snippets as evidence about the image. The actual supplied image takes priority over chat history and decorative emoji previews.
 """
-    question = re.sub(r"<@!?\d+>", "", vision.describe(message)).strip()
+    # Search only the user's current text. Passing recent bot history to the
+    # planner can make it search an earlier assistant hallucination instead.
+    question = re.sub(r"<@!?\d+>", "", message.content or "").strip()
 
     async def search():
+        # An image attachment by itself is not a web-search query.
         if not question:
             return ""
-        return await research(session, question, hide(lines(history[:6])))
+        return await research(session, question, "")
 
     # These don't depend on each other, so run them at the same time.
     emoji_ids = [eid for _, _, eid in vision.EMOJI.findall(message.content)]
