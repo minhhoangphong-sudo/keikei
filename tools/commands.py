@@ -50,6 +50,20 @@ def register_commands(bot, superusers):
         await mark_cleared("*", "*", interaction.id)
         await interaction.followup.send("All memory has been deleted.", ephemeral=True)
 
+    @ai.command(name="debug", description="DM model and message-link diagnostics to you")
+    async def ai_debug(interaction: discord.Interaction, toggle: Literal["on", "off"]):
+        if str(interaction.user.id) not in superusers:
+            await interaction.response.send_message(
+                "Only configured superusers can use this command.", ephemeral=True)
+            return
+        if toggle == "on":
+            await db("INSERT OR IGNORE INTO debug_notify VALUES(?)", interaction.user.id)
+            message = "Reply diagnostics enabled. I'll DM you the model used and links to the triggering message and my reply whenever I respond."
+        else:
+            await db("DELETE FROM debug_notify WHERE user=?", interaction.user.id)
+            message = "Reply diagnostics disabled."
+        await interaction.response.send_message(message, ephemeral=True)
+
     bot.tree.add_command(ai)
 
     async def send_list(interaction, title, entries):
@@ -129,7 +143,8 @@ def register_commands(bot, superusers):
             ("/help", "Show this list"),
             ("/ai memory clear", "Clear memory about you (this server or DM)"),
             ("/ai memory delete", "Delete this server's memory (superusers, server managers)"),
-            ("/ai memory truereset", "Delete all memory, DMs included (superusers)")]:
+            ("/ai memory truereset", "Delete all memory, DMs included (superusers)"),
+            ("/ai debug on | off", "DM model and message-link diagnostics (superusers only)")]:
             embed.add_field(name=name, value=description, inline=False)
         if not interaction.guild_id and str(interaction.user.id) in superusers:
             embed.add_field(name="/debug on | off", value="Debug panel, pauses AI in your DM", inline=False)
