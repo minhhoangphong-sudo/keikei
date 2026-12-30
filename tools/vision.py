@@ -1,5 +1,5 @@
 """Turn Discord images, emojis, stickers and GIFs into pictures the AI can see."""
-import asyncio, base64, io, re, os, math
+import asyncio, base64, io, re, os, math, mimetypes
 
 from urllib.parse import urlparse
 
@@ -35,8 +35,12 @@ def sources(m):
     """(label, url) pairs for everything visual in one message."""
     found = []
     for a in m.attachments:
-        if (a.content_type or "").startswith("image/"):
-            found.append((f"image {a.filename}", a.url))
+        # Discord's content_type is optional; infer image MIME from the filename
+        # when the gateway/CDN metadata is absent.
+        content_type = (a.content_type or mimetypes.guess_type(a.filename)[0] or "").lower()
+        print(f"vision attachment: filename={a.filename!r}, content_type={a.content_type!r}, inferred_type={content_type!r}, size={a.size}")
+        if content_type.startswith("image/"):
+            found.append((f"image {a.filename}", a.proxy_url or a.url))
     for s in m.stickers:
         found.append((f"sticker {s.name}", s.url))
     for animated, name, eid in EMOJI.findall(m.content):
@@ -176,6 +180,9 @@ async def collect(message, session):
 
     parts, count, seen, total_bytes = [], 0, set(), 0
     skipped = []
+    candidates = sum(len(sources(m)) for m in messages)
+    attachment_count = sum(len(m.attachments) for m in messages)
+    print(f"vision collection started: attachments={attachment_count}, visual_candidates={candidates}")
     for n, m in enumerate(messages):
         where = "this message" if n == 0 else "the message being replied to"
         for label, url in sources(m):
@@ -200,6 +207,8 @@ async def collect(message, session):
                     continue
                 data_url, animated = await asyncio.to_thread(to_data_url, data)
                 total_bytes += len(data)
+                encoded_bytes = max(0, (len(data_url) - data_url.find(",") - 1) * 3 // 4)
+                print(f"vision image ready: label={label!r}, source_bytes={len(data)}, encoded_bytes={encoded_bytes}, format={data_url[5:data_url.find(';')]}, animated={animated}")
             except Exception as e:
                 print(f"could not read {label}:", repr(e))
                 continue
@@ -211,7 +220,9 @@ async def collect(message, session):
             parts.append({"type": "image_url", "image_url": {"url": data_url}})
             count += 1
     if skipped:
+        print("vision items skipped:", ", ".join(skipped[:8]))
         parts.append({"type": "text", "text": "[Additional visual items skipped by the configurable image-count or total-size safety budget: " + ", ".join(skipped[:8]) + "]"})
+    print(f"vision collection finished: images_attached={count}, raw_bytes={total_bytes}, content_parts={len(parts)}")
     return parts
 
 async def emoji_catalog(guild, session, preview_ids=(), limit=3):
