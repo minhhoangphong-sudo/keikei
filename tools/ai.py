@@ -66,7 +66,7 @@ async def chat(session, model, messages, max_searches=2, include_model=False):
                 raise LLMError(f"HTTP {response.status} via {via}: {(await response.text())[:300]}")
             payload = await response.json()
             choice = payload["choices"][0]
-            actual_model = payload.get("model") or via or model
+            actual_model = payload.get("model") or (via if via != "unknown" else model)
         reply = choice["message"]
         calls = reply.get("tool_calls")
         if calls and turn < max_searches:
