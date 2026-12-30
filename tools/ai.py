@@ -85,10 +85,12 @@ async def chat(session, model, messages, max_searches=2):
 
 
 async def complete(session, messages):
+    """Return (answer, model_id) for the model that successfully replied."""
     problem = "unknown"
     for model in MODELS:
         try:
-            return await chat(session, model, messages)
+            answer = await chat(session, model, messages)
+            return answer, model
         except (LLMError, aiohttp.ClientError, asyncio.TimeoutError,
                 KeyError, IndexError, ValueError) as error:
             problem = repr(error)
