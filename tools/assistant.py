@@ -99,17 +99,17 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
         {"role": "user", "content":
             [{"type": "text", "text": user}, *visual_parts] if visual_parts else user}]
     try:
-        answer = await complete(session, chat_messages)
+        answer, model_used = await complete(session, chat_messages)
     except LLMError:
         if not visual_parts:
             raise
         chat_messages[1]["content"] = (
             user + "\n\n(Visual previews were sent but you could not view them. "
             "Do not claim to have inspected them.)")
-        answer = await complete(session, chat_messages)
+        answer, model_used = await complete(session, chat_messages)
 
     real = {key: user_id for user_id, key in keys.items()}
     answer = re.sub(r"<@!?(\w+)>",
                     lambda match: f"<@{real[match[1]]}>" if match[1] in real else "@someone", answer)
     answer = re.sub(r"\{id:(u\d+)\}", lambda match: real.get(match[1], "unknown"), answer)
-    return fix_emoji_markup(answer, message.guild)
+    return fix_emoji_markup(answer, message.guild), model_used
