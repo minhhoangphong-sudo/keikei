@@ -43,6 +43,29 @@ bot = KeiBot()
 register_commands(bot, SUPERUSERS)
 
 
+async def notify_debug(message, reply_message, model):
+    """DM opted-in superusers model metadata and links, never message contents."""
+    try:
+        enabled = await db("SELECT user FROM debug_notify")
+    except Exception as error:
+        print("debug preference lookup failed:", repr(error))
+        return
+    source_link = message.jump_url
+    reply_link = reply_message.jump_url if reply_message else "No reply link available"
+    for (user_id,) in enabled:
+        try:
+            user = bot.get_user(int(user_id)) or await bot.fetch_user(int(user_id))
+            await user.send(
+                f"**Kei reply diagnostics**\\n"
+                f"Model: `{discord.utils.escape_markdown(str(model))}`\\n"
+                f"Triggered by: {source_link}\\n"
+                f"Kei's reply: {reply_link}")
+        except (discord.Forbidden, discord.NotFound) as error:
+            print(f"could not DM debug info to {user_id}:", repr(error))
+        except Exception as error:
+            print(f"debug DM failed for {user_id}:", repr(error))
+
+
 @bot.event
 async def on_message(message):
     if message.author.bot and message.author != bot.user:
@@ -62,19 +85,22 @@ async def on_message(message):
 
     try:
         async with message.channel.typing():
-            answer = await ask_llm(message, bot.http_session)
+            answer, model_used = await ask_llm(message, bot.http_session)
         first, *rest = split_message(answer) or ["..."]
-        await message.reply(first)
+        sent_reply = await message.reply(first)
         for part in rest:
             await message.channel.send(part)
         await mark_replied(message)
+        await notify_debug(message, sent_reply, model_used)
     except LLMError:
-        await message.reply("The AI service is busy or out of quota. Try again later.")
+        sent_reply = await message.reply("The AI service is busy or out of quota. Try again later.")
         await mark_replied(message)
+        await notify_debug(message, sent_reply, "unavailable (all configured models failed)")
     except Exception as error:
         print("reply failed:", repr(error))
-        await message.reply("Something went wrong, try again in a minute.")
+        sent_reply = await message.reply("Something went wrong, try again in a minute.")
         await mark_replied(message)
+        await notify_debug(message, sent_reply, "error before a model reply was recorded")
 
 
 @bot.event
