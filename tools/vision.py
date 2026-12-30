@@ -10,7 +10,7 @@ from PIL import Image
 EMOJI = re.compile(r"<(a?):(\w+):(\d+)>")
 MAX_BYTES = 8 * 1024 * 1024
 MAX_PICTURES = 4
-FRAMES = 8
+FRAMES = 6
 GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
 
 
@@ -95,17 +95,19 @@ def to_data_url(data):
         for i in picks(getattr(img, "n_frames", 1)):
             img.seek(i)
             frames.append(img.convert("RGBA"))
-    size = 768 if len(frames) == 1 else 384
+    # Keep static images substantially larger; animated media uses a readable
+    # contact sheet rather than shrinking every frame to a tiny thumbnail.
+    size = 1280 if len(frames) == 1 else 512
     for f in frames:
         f.thumbnail((size, size))
-    cols = min(4, len(frames))
+    cols = min(3, len(frames))
     rows = (len(frames) + cols - 1) // cols
     w, h = frames[0].size
     sheet = Image.new("RGB", (w * cols, h * rows), "white")
     for i, f in enumerate(frames):
         sheet.paste(f, (w * (i % cols), h * (i // cols)), f)
     out = io.BytesIO()
-    sheet.save(out, "JPEG", quality=85)
+    sheet.save(out, "JPEG", quality=90)
     url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
     return url, len(frames) > 1
 
@@ -150,13 +152,16 @@ async def collect(message, session):
             except Exception as e:
                 print(f"could not read {label}:", repr(e))
                 continue
-            note = ", animation shown as frames, read left to right then top to bottom" if animated else ""
+            note = (
+                ", animated media shown as sampled frames in chronological order, "
+                "left to right then top to bottom; some in-between motion is omitted"
+            ) if animated else ""
             parts.append({"type": "text", "text": f"[{label} from {where}{note}]"})
             parts.append({"type": "image_url", "image_url": {"url": data_url}})
             count += 1
     return parts
 
-async def emoji_catalog(guild, session, limit=8):
+async def emoji_catalog(guild, session, limit=3):
     """Describe usable server emojis and attach visual previews for the model."""
     if guild is None:
         return "", []
