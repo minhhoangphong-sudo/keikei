@@ -205,17 +205,42 @@ async def collect(message, session):
                         payload = await response.content.read(MAX_BYTES + 1)
                         return payload, response.content_type, response.content_length
 
-                data, response_type, response_length = await download_image(url)
-                # Discord's proxy can occasionally return a tiny preview while the
-                # original attachment URL contains the full-resolution image.
                 attachment = next((a for a in m.attachments if label == f"image {a.filename}"), None)
-                if attachment and attachment.size > 0 and len(data) < attachment.size * 0.8:
-                    alternate = attachment.proxy_url if url == attachment.url else attachment.url
-                    if alternate and alternate != url:
-                        alternate_data, alternate_type, alternate_length = await download_image(alternate)
-                        print(f"vision attachment size mismatch: expected={attachment.size}, primary={len(data)}, alternate={len(alternate_data)}")
-                        if len(alternate_data) > len(data):
-                            data, response_type, response_length = alternate_data, alternate_type, alternate_length
+                data = b""
+                response_type = ""
+                response_length = None
+
+                # Prefer discord.py's attachment reader for actual Discord files.
+                # It fetches through Discord's own HTTP client rather than a CDN
+                # preview/proxy URL, which may return only a few kilobytes.
+                if attachment:
+                    try:
+                        data = await attachment.read()
+                        response_type = attachment.content_type or mimetypes.guess_type(attachment.filename)[0] or ""
+                        response_length = attachment.size
+                        print(f"vision attachment.read: label={label!r}, bytes={len(data)}, expected={attachment.size}")
+                    except Exception as e:
+                        print(f"vision attachment.read failed for {label}:", repr(e))
+
+                # If the native attachment read fails or is incomplete, try both
+                # CDN URLs and keep the largest successful response.
+                if not data or (attachment and attachment.size > 0 and len(data) < attachment.size * 0.8):
+                    urls = []
+                    for candidate in (url, attachment.proxy_url if attachment else None,
+                                      attachment.url if attachment else None):
+                        if candidate and candidate not in urls:
+                            urls.append(candidate)
+                    best = (data, response_type, response_length)
+                    for candidate in urls:
+                        try:
+                            candidate_data, candidate_type, candidate_length = await download_image(candidate)
+                            if len(candidate_data) > len(best[0]):
+                                best = (candidate_data, candidate_type, candidate_length)
+                        except Exception as e:
+                            print(f"vision URL download failed for {label}:", repr(e))
+                    data, response_type, response_length = best
+                    if attachment and attachment.size > 0:
+                        print(f"vision attachment size check: expected={attachment.size}, downloaded={len(data)}")
                 print(f"vision download: label={label!r}, bytes={len(data)}, response_type={response_type!r}, content_length={response_length}")
                 if not data or len(data) > MAX_BYTES:
                     skipped.append(f"{label} (per-image size limit)")
