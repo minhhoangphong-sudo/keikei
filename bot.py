@@ -56,9 +56,9 @@ async def notify_debug(message, reply_message, model):
         try:
             user = bot.get_user(int(user_id)) or await bot.fetch_user(int(user_id))
             await user.send(
-                f"**Kei reply diagnostics**\\n"
-                f"Model: `{discord.utils.escape_markdown(str(model))}`\\n"
-                f"Triggered by: {source_link}\\n"
+                f"**Kei reply diagnostics**\n"
+                f"Model: `{discord.utils.escape_markdown(str(model))}`\n"
+                f"Triggered by: {source_link}\n"
                 f"Kei's reply: {reply_link}")
         except (discord.Forbidden, discord.NotFound) as error:
             print(f"could not DM debug info to {user_id}:", repr(error))
