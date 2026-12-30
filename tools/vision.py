@@ -197,12 +197,26 @@ async def collect(message, session):
                 skipped.append(label)
                 continue
             try:
-                async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as r:
-                    r.raise_for_status()
-                    if r.content_length is not None and r.content_length > MAX_BYTES:
-                        skipped.append(f"{label} (per-image size limit)")
-                        continue
-                    data = await r.content.read(MAX_BYTES + 1)
+                async def download_image(source_url):
+                    async with session.get(source_url, timeout=aiohttp.ClientTimeout(total=30)) as response:
+                        response.raise_for_status()
+                        if response.content_length is not None and response.content_length > MAX_BYTES:
+                            raise ValueError("per-image size limit")
+                        payload = await response.content.read(MAX_BYTES + 1)
+                        return payload, response.content_type, response.content_length
+
+                data, response_type, response_length = await download_image(url)
+                # Discord's proxy can occasionally return a tiny preview while the
+                # original attachment URL contains the full-resolution image.
+                attachment = next((a for a in m.attachments if label == f"image {a.filename}"), None)
+                if attachment and attachment.size > 0 and len(data) < attachment.size * 0.8:
+                    alternate = attachment.proxy_url if url == attachment.url else attachment.url
+                    if alternate and alternate != url:
+                        alternate_data, alternate_type, alternate_length = await download_image(alternate)
+                        print(f"vision attachment size mismatch: expected={attachment.size}, primary={len(data)}, alternate={len(alternate_data)}")
+                        if len(alternate_data) > len(data):
+                            data, response_type, response_length = alternate_data, alternate_type, alternate_length
+                print(f"vision download: label={label!r}, bytes={len(data)}, response_type={response_type!r}, content_length={response_length}")
                 if not data or len(data) > MAX_BYTES:
                     skipped.append(f"{label} (per-image size limit)")
                     continue
