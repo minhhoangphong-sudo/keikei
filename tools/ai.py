@@ -11,15 +11,16 @@ from .config import LLM_KEY, LLM_URL, MODELS
 BROKEN_PING = re.compile(r"<@[!&]?\w*(?![\w>])")
 SEARCH_TOOL = {"type": "function", "function": {
     "name": "web_search",
-    "description": "Search the web for current or uncertain facts.",
+    "description": "Search for specific factual claims. Prefer official or primary sources, especially for game lore, character identities, group names, and member lists. Use precise queries and do not treat snippets as proof unless they directly support the claim.",
     "parameters": {"type": "object", "required": ["query"],
                    "properties": {"query": {"type": "string"}}}}}
 ASKS_SEARCH = re.compile(
     r"search|google|look\s+(it\s+)?up|tìm kiếm|tra cứu|tra google|検索|調べ", re.I)
 PLANNER = """Decide whether answering the newest message needs a web search.
-It does for recent or changeable facts (news, prices, versions, game updates, who holds a role), for specific facts that could be wrong from memory, and when the user asks to search.
-It does not for casual chat, feelings, jokes, or questions about this chat.
-Reply with only a short search query, or only NONE. Today is {today}."""
+Search for recent or changeable facts, detailed lore, character identification, exact group names or membership, specific dates, and any factual claim that could be wrong from memory. Search whenever the user asks.
+Build a precise query that includes the exact subject and the fact to verify. For fictional settings, include the franchise name and prefer official/primary sources.
+Do not search casual chat, feelings, jokes, or questions about this conversation.
+Reply with only one concise search query, or only NONE. Today is {today}."""
 
 
 class LLMError(Exception):
@@ -39,9 +40,16 @@ async def web_search(session, query):
         print("search failed:", repr(error))
         return "Search is unavailable. Tell the user you could not check."
     print(f"searched {query!r}: {len(results)} results")
-    return "\n\n".join(
-        f"{item.get('title')}\n{item.get('url')}\n{(item.get('content') or '')[:800]}"
-        for item in results) or "No results."
+    blocks = []
+    for index, item in enumerate(results, 1):
+        title = (item.get("title") or "Untitled result").strip()
+        url = (item.get("url") or "").strip()
+        snippet = (item.get("content") or "").strip()[:1000]
+        blocks.append(
+            f"RESULT {index}\nTitle: {title}\nURL: {url}\n"
+            f"Search excerpt (may be incomplete): {snippet}"
+        )
+    return "\n\n".join(blocks) or "No results."
 
 
 async def chat(session, model, messages, max_searches=2):
