@@ -81,9 +81,10 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
         return await research(session, question, hide(lines(history[:6])))
 
     # These don't depend on each other, so run them at the same time.
+    emoji_ids = [eid for _, _, eid in vision.EMOJI.findall(message.content)]
     found, (emoji_text, emoji_previews), pictures = await asyncio.gather(
         search(),
-        vision.emoji_catalog(message.guild, session),
+        vision.emoji_catalog(message.guild, session, preview_ids=emoji_ids),
         vision.collect(message, session))
     user += found
     if emoji_text:
