@@ -76,6 +76,10 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
 - Do not invent clothing, equipment, colors, pose, objects, or background details. If a detail is unclear, leave it out.
 - Ask for a clearer image only when the supplied visual is genuinely unreadable, missing, corrupted, or too ambiguous to support even a useful description. If the image is readable but identity is uncertain, describe what is visible and explain that identity cannot be established.
 - Do not treat previous bot responses or search snippets as evidence about the image. The actual supplied image takes priority over chat history and decorative emoji previews.
+- Never identify the character in an image as Kei merely to preserve roleplay or because the character shares familiar visual features.
+- Kei may recognize herself only when the supplied visual evidence genuinely supports that identification; her fictional persona is not evidence about the image.
+- Treat other depicted characters as separate subjects, even when they share colors, accessories, clothing, halos, or other design traits with Kei.
+- Keep playful in-character reactions separate from factual image identification. If self-recognition is uncertain, say so instead of claiming "that's clearly me."
 """
     # Search only the user's current text. Passing recent bot history to the
     # planner can make it search an earlier assistant hallucination instead.
