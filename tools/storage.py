@@ -41,6 +41,7 @@ async def setup_schema():
     await db("""CREATE TABLE IF NOT EXISTS cleared(
         user TEXT, scope TEXT, upto TEXT, PRIMARY KEY(user, scope))""")
     await db("CREATE TABLE IF NOT EXISTS debug(user TEXT PRIMARY KEY)")
+    await db("CREATE TABLE IF NOT EXISTS debug_notify(user TEXT PRIMARY KEY)")
 
 
 def scope_of(guild):
