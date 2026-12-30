@@ -92,6 +92,7 @@ async def complete(session, messages):
     for model in MODELS:
         try:
             answer, actual_model = await chat(session, model, messages, include_model=True)
+            print(f"LLM request model={model}; routed model={actual_model}")
             return answer, actual_model
         except (LLMError, aiohttp.ClientError, asyncio.TimeoutError,
                 KeyError, IndexError, ValueError) as error:
