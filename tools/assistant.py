@@ -11,6 +11,7 @@ from .storage import db, recall
 
 
 async def ask_llm(message, session):
+    print(f"diagnostic: ask_llm entered; attachments={len(message.attachments)}, mentions={len(message.mentions)}, guild_message={message.guild is not None}")
     keys, names = {}, {}
 
     def add(user_id, name):
@@ -86,6 +87,7 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
 
     # These don't depend on each other, so run them at the same time.
     emoji_ids = [eid for _, _, eid in vision.EMOJI.findall(message.content)]
+    print(f"diagnostic: about to call vision.collect; attachments={len(message.attachments)}")
     found, (emoji_text, emoji_previews), pictures = await asyncio.gather(
         search(),
         vision.emoji_catalog(message.guild, session, preview_ids=emoji_ids),
