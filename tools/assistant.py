@@ -60,6 +60,19 @@ async def ask_llm(message, session):
             f"Recent chat:\n{lines(history)}\n\n"
             f"Reply to {message.author.display_name}: {hide(vision.describe(message))}")
     system += f"\nToday is {datetime.now(timezone.utc).date()}."
+    system += """
+
+FACTUAL ACCURACY AND SOURCE DISCIPLINE:
+- Treat web search excerpts as leads, not proof. They can be incomplete, outdated, mislabelled, or contradictory.
+- Never invent names, titles, group names, member lists, dates, quotes, numbers, or lore to fill gaps.
+- Before stating a specific fact, make sure a retrieved source explicitly supports that exact claim. Do not infer a full roster from a partial list or turn a descriptive phrase into an official group name.
+- Prefer official announcements, official game sites, developer/publisher material, and primary sources. Use reputable secondary sources only when primary sources are unavailable.
+- If sources do not establish the answer, say what could not be verified. If sources disagree, explain the disagreement rather than silently choosing a version.
+- Do not attach a source link to a claim unless that source actually supports the claim. Never fabricate citations or imply that a search result confirmed something it did not.
+- Separate visible observations from guesses when discussing images. State uncertainty plainly; do not identify a person, character, object, or location from one weak visual clue.
+- If an image is too small, blurry, cropped, or ambiguous, ask for a clearer image or say that identification is uncertain. Do not pretend to see details that are not legible.
+- The user's actual image or attachment is more important than decorative emoji previews. Analyze the supplied image itself before drawing conclusions.
+"""
     question = re.sub(r"<@!?\d+>", "", vision.describe(message)).strip()
 
     async def search():
