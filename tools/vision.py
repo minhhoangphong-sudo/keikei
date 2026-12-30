@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 import av
-from PIL import Image
+from PIL import Image, ImageOps
 
 EMOJI = re.compile(r"<(a?):(\w+):(\d+)>")
 # Conservative defaults, overridable by environment for the host/provider.
@@ -13,7 +13,7 @@ MAX_BYTES = max(1, int(os.getenv("VISION_MAX_FILE_MB", "20"))) * 1024 * 1024
 MAX_TOTAL_BYTES = max(1, int(os.getenv("VISION_MAX_TOTAL_MB", "48"))) * 1024 * 1024
 MAX_PICTURES = max(1, int(os.getenv("VISION_MAX_IMAGES", "10")))
 MAX_FRAMES = max(4, min(16, int(os.getenv("VISION_MAX_FRAMES", "12"))))
-STATIC_MAX_SIDE = max(768, min(3072, int(os.getenv("VISION_STATIC_MAX_SIDE", "2048"))))
+STATIC_MAX_SIDE = max(1024, min(4096, int(os.getenv("VISION_STATIC_MAX_SIDE", "3072"))))
 ANIMATED_FRAME_SIDE = max(384, min(768, int(os.getenv("VISION_ANIMATED_FRAME_SIDE", "512"))))
 GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
 
@@ -98,24 +98,31 @@ def to_data_url(data):
     elif data[4:8] == b"ftyp" or data[:4] == b"\x1a\x45\xdf\xa3":  # MP4, WebM
         frames = video_frames(data)
     else:
-        img = Image.open(io.BytesIO(data))
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+        # A single still image should stay a single image. Avoid JPEG
+        # recompression: it can blur text, fine line art, and UI screenshots.
+        if getattr(img, "n_frames", 1) == 1:
+            img = img.convert("RGBA")
+            img.thumbnail((STATIC_MAX_SIDE, STATIC_MAX_SIDE), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            img.save(out, "PNG", optimize=True)
+            url = "data:image/png;base64," + base64.b64encode(out.getvalue()).decode()
+            return url, False
         frames = []
         for i in picks(getattr(img, "n_frames", 1)):
             img.seek(i)
             frames.append(img.convert("RGBA"))
-    # Keep static images substantially larger; animated media uses a readable
-    # contact sheet rather than shrinking every frame to a tiny thumbnail.
-    size = STATIC_MAX_SIDE if len(frames) == 1 else ANIMATED_FRAME_SIDE
-    for f in frames:
-        f.thumbnail((size, size))
+    # Animated media uses a contact sheet; still images above remain lossless.
+    for frame in frames:
+        frame.thumbnail((ANIMATED_FRAME_SIDE, ANIMATED_FRAME_SIDE))
     cols = min(3, len(frames))
     rows = (len(frames) + cols - 1) // cols
     w, h = frames[0].size
     sheet = Image.new("RGB", (w * cols, h * rows), "white")
-    for i, f in enumerate(frames):
-        sheet.paste(f, (w * (i % cols), h * (i // cols)), f)
+    for i, frame in enumerate(frames):
+        sheet.paste(frame, (w * (i % cols), h * (i // cols)), frame)
     out = io.BytesIO()
-    sheet.save(out, "JPEG", quality=90)
+    sheet.save(out, "JPEG", quality=94)
     url = "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
     return url, len(frames) > 1
 
@@ -174,7 +181,7 @@ async def collect(message, session):
                 "left to right then top to bottom; some in-between motion is omitted"
             ) if animated else ""
             parts.append({"type": "text", "text": f"[{label} from {where}{note}]"})
-            parts.append({"type": "image_url", "image_url": {"url": data_url}})
+            parts.append({"type": "image_url", "image_url": {"url": data_url, "detail": "high"}})
             count += 1
     if skipped:
         parts.append({"type": "text", "text": "[Additional visual items skipped by the configurable image-count or total-size safety budget: " + ", ".join(skipped[:8]) + "]"})
