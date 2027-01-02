@@ -65,7 +65,12 @@ async def ask_llm(message, session):
     for user_id, key in keys.items():
         line = f"{names[user_id]} = {key}"
         if user_id in student_names:
-            line += f" (Blue Archive student: {student_names[user_id]}; address them by their student name, not Sensei)"
+            student = next((item for item in student_roster.values()
+                            if item["name"] == student_names[user_id]), {})
+            details = [value for value in (student.get("school"), student.get("club")) if value]
+            profile = f"; school/club: {', '.join(details)}" if details else ""
+            line += (f" (Blue Archive student character: {student_names[user_id]}{profile}; "
+                     "treat them as this student in-character and address them by their student name, not Sensei)")
         people_lines.append(line)
     system = (f"{hide(personality())}\n\n{RULES}\n\nPeople:\n"
               + "\n".join(people_lines))
