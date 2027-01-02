@@ -119,7 +119,7 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
             "are attached, keep their observations separate. Do not claim an image "
             "was inspected if its payload is missing or unreadable."
         )
-        user += "\\n\\n" + visual_task
+        user += "\n\n" + visual_task
         metadata = []
         for part in pictures:
             if part.get("type") == "image_url":
