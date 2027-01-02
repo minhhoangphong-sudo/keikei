@@ -8,17 +8,23 @@ from .ai import BROKEN_PING, LLMError, complete, research
 from .config import RULES, personality
 from .emoji import fix_emoji_markup
 from .storage import db, recall
+from .students import load_students, match_student
 
 
 async def ask_llm(message, session):
     print(f"diagnostic: ask_llm entered; attachments={len(message.attachments)}, mentions={len(message.mentions)}, guild_message={message.guild is not None}")
-    keys, names = {}, {}
+    # Load the current playable-student roster once per cache period.
+    student_roster = await load_students(session)
+    keys, names, student_names = {}, {}, {}
 
     def add(user_id, name):
         user_id = str(user_id)
         if user_id not in keys:
             keys[user_id] = f"u{len(keys) + 1}"
-            names[user_id] = name
+            student = match_student(student_roster, name)
+            names[user_id] = student["name"] if student else name
+            if student:
+                student_names[user_id] = student["name"]
 
     def hide(text):
         text = BROKEN_PING.sub("", text)
@@ -55,8 +61,14 @@ async def ask_llm(message, session):
         return "\n".join(f"{name}: {hide(vision.readable(content))}"
                          for name, content in reversed(items))
 
+    people_lines = []
+    for user_id, key in keys.items():
+        line = f"{names[user_id]} = {key}"
+        if user_id in student_names:
+            line += f" (Blue Archive student: {student_names[user_id]}; address them by their student name, not Sensei)"
+        people_lines.append(line)
     system = (f"{hide(personality())}\n\n{RULES}\n\nPeople:\n"
-              + "\n".join(f"{names[user_id]} = {key}" for user_id, key in keys.items()))
+              + "\n".join(people_lines))
     user = (f"Older saved messages:\n{lines(old)}\n\n"
             f"Recent chat:\n{lines(history)}\n\n"
             f"Reply to {message.author.display_name}: {hide(vision.describe(message))}")
@@ -138,6 +150,10 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
     answer = re.sub(r"<@!?(\w+)>",
                     lambda match: f"<@{real[match[1]]}>" if match[1] in real else "@someone", answer)
     answer = re.sub(r"\{id:(u\d+)\}", lambda match: real.get(match[1], "unknown"), answer)
-    # Add the preferred honorific after real user mentions without duplicating it.
-    answer = re.sub(r"<@!?(\d+)>(?!Sensei)", r"<@\1>Sensei", answer)
+    # Keep the honorific for ordinary users, but not recognized students.
+    answer = re.sub(
+        r"<@!?(\\d+)>",
+        lambda match: match.group(0) if match[1] in student_names
+        else f"<@{match[1]}>Sensei",
+        answer)
     return fix_emoji_markup(answer, message.guild), model_used
