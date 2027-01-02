@@ -150,10 +150,9 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
     answer = re.sub(r"<@!?(\w+)>",
                     lambda match: f"<@{real[match[1]]}>" if match[1] in real else "@someone", answer)
     answer = re.sub(r"\{id:(u\d+)\}", lambda match: real.get(match[1], "unknown"), answer)
-    # Keep the honorific for ordinary users, but not recognized students.
+    # Normalize suffixes: ordinary users get exactly one; students get none.
     answer = re.sub(
-        r"<@!?(\\d+)>",
-        lambda match: match.group(0) if match[1] in student_names
-        else f"<@{match[1]}>Sensei",
+        r"<@!?(\\d+)>(?:Sensei)?",
+        lambda match: f"<@{match[1]}>" + ("" if match[1] in student_names else "Sensei"),
         answer)
     return fix_emoji_markup(answer, message.guild), model_used
