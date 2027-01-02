@@ -130,8 +130,25 @@ async def main():
     await web.TCPSite(
         runner, "0.0.0.0", int(os.getenv("PORT", 10000))).start()
     discord.utils.setup_logging()
-    async with bot:
-        await bot.start(TOKEN)
+
+    # Keep Render's health endpoint alive if Discord temporarily blocks login.
+    # A short exponential backoff avoids tight restart/login loops that can
+    # extend a Cloudflare rate limit.
+    delay = 60
+    while True:
+        try:
+            async with bot:
+                await bot.start(TOKEN)
+            break  # A normal gateway shutdown should let the process exit.
+        except discord.HTTPException as error:
+            if error.status != 429:
+                raise
+            print(
+                f"Discord login was rate-limited (HTTP 429); "
+                f"retrying in {delay} seconds."
+            )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 900)
 
 
 if __name__ == "__main__":
