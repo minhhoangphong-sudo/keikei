@@ -8,6 +8,7 @@ CACHE_SECONDS = 6 * 60 * 60
 
 _students = None
 _cache_until = 0.0
+_retry_after = 0.0
 _load_lock = asyncio.Lock()
 
 
@@ -19,13 +20,19 @@ def _normalize(value):
 
 async def load_students(session):
     """Fetch the playable roster; retain a last-known-good cache on API errors."""
-    global _students, _cache_until
-    if _students is not None and time.monotonic() < _cache_until:
+    global _students, _cache_until, _retry_after
+    now = time.monotonic()
+    if _students is not None and now < _cache_until:
         return _students
+    if _students is None and now < _retry_after:
+        return {}
 
     async with _load_lock:
-        if _students is not None and time.monotonic() < _cache_until:
+        now = time.monotonic()
+        if _students is not None and now < _cache_until:
             return _students
+        if _students is None and now < _retry_after:
+            return {}
         try:
             async with session.get(STUDENT_API, params={"limit": 500}, timeout=10) as response:
                 response.raise_for_status()
@@ -59,6 +66,7 @@ async def load_students(session):
             print(f"Blue Archive student roster loaded: {len(roster)} students")
         except Exception as error:
             print("Blue Archive student roster lookup failed:", repr(error))
+            _retry_after = time.monotonic() + 60
             _cache_until = time.monotonic() + 60 if _students is not None else 0
 
     return _students or {}
