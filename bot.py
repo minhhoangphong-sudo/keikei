@@ -135,20 +135,25 @@ async def main():
     # A short exponential backoff avoids tight restart/login loops that can
     # extend a Cloudflare rate limit.
     delay = 60
-    while True:
-        try:
-            async with bot:
-                await bot.start(TOKEN)
-            break  # A normal gateway shutdown should let the process exit.
-        except discord.HTTPException as error:
-            if error.status != 429:
-                raise
-            print(
-                f"Discord login was rate-limited (HTTP 429); "
-                f"retrying in {delay} seconds."
-            )
-            await asyncio.sleep(delay)
-            delay = min(delay * 2, 900)
+    try:
+        while True:
+            try:
+                # Separate login from connect so a failed login does not close
+                # the Client; discord.py clients cannot be restarted after close.
+                await bot.login(TOKEN)
+                break
+            except discord.HTTPException as error:
+                if error.status != 429:
+                    raise
+                print(
+                    f"Discord login was rate-limited (HTTP 429); "
+                    f"retrying in {delay} seconds."
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 900)
+        await bot.connect(reconnect=True)
+    finally:
+        await bot.close()
 
 
 if __name__ == "__main__":
