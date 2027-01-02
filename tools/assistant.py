@@ -102,12 +102,36 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
     if emoji_text:
         user += "\n\n" + emoji_text
     visual_parts = [*pictures, *emoji_previews]
+    image_count = sum(1 for part in pictures if part.get("type") == "image_url")
+    if image_count:
+        # Keep this instruction beside the actual image payload. It reinforces
+        # evidence-first inspection without replacing the existing collector,
+        # model router, or conversation context.
+        visual_task = (
+            "IMAGE INSPECTION TASK: Inspect each attached image directly before "
+            "answering. First report the main visible subject and concrete visual "
+            "details (shape, colors, clothing/accessories, pose, objects, and "
+            "background only where clearly visible). Separate observation from "
+            "interpretation. For character identification, give a name only when "
+            "distinctive features support it; otherwise describe the image and say "
+            "the identity is uncertain. Do not use filenames, chat history, roleplay, "
+            "or emoji previews as evidence about the main image. If several images "
+            "are attached, keep their observations separate. Do not claim an image "
+            "was inspected if its payload is missing or unreadable."
+        )
+        user += "\\n\\n" + visual_task
+        metadata = []
+        for part in pictures:
+            if part.get("type") == "image_url":
+                info = vision.inspect_data_url(part["image_url"]["url"])
+                metadata.append(info)
+        print(f"vision diagnostics: images={metadata}")
     chat_messages = [
         {"role": "system", "content": system},
         {"role": "user", "content":
             [{"type": "text", "text": user}, *visual_parts] if visual_parts else user}]
-    if pictures:
-        print(f"vision request: sending {sum(1 for part in pictures if part.get('type') == 'image_url')} user/replied-message image(s) to model router")
+    if image_count:
+        print(f"vision request: sending {image_count} user/replied-message image(s) to model router")
     answer, model_used = await complete(session, chat_messages)
 
     real = {key: user_id for user_id, key in keys.items()}
