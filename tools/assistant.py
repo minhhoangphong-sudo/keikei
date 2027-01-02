@@ -138,4 +138,6 @@ FACTUAL ACCURACY AND SOURCE DISCIPLINE:
     answer = re.sub(r"<@!?(\w+)>",
                     lambda match: f"<@{real[match[1]]}>" if match[1] in real else "@someone", answer)
     answer = re.sub(r"\{id:(u\d+)\}", lambda match: real.get(match[1], "unknown"), answer)
+    # Add the preferred honorific after real user mentions without duplicating it.
+    answer = re.sub(r"<@!?(\d+)>(?!Sensei)", r"<@\1>Sensei", answer)
     return fix_emoji_markup(answer, message.guild), model_used
