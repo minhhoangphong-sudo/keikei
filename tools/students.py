@@ -56,6 +56,8 @@ async def load_students(session):
                 roster[student_id] = {
                     "id": student_id,
                     "name": name,
+                    "school": str(row.get("school") or ""),
+                    "club": str(row.get("club") or ""),
                     "aliases": {_normalize(alias) for alias in aliases if _normalize(alias)},
                 }
 
