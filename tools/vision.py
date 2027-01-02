@@ -23,6 +23,27 @@ ANIMATED_FRAME_SIDE = max(384, min(768, int(os.getenv("VISION_ANIMATED_FRAME_SID
 GIF_HOSTS = ("tenor.com", "giphy.com", "klipy.com")
 
 
+
+def inspect_data_url(data_url):
+    """Return privacy-safe metadata for a prepared image data URL."""
+    try:
+        header, encoded = data_url.split(",", 1)
+        mime = header[5:].split(";", 1)[0]
+        raw = base64.b64decode(encoded, validate=True)
+        with Image.open(io.BytesIO(raw)) as image:
+            image.verify()
+        with Image.open(io.BytesIO(raw)) as image:
+            return {
+                "mime": mime,
+                "bytes": len(raw),
+                "dimensions": f"{image.width}x{image.height}",
+                "format": image.format or "unknown",
+            }
+    except Exception as error:
+        return {"mime": "unknown", "bytes": 0, "dimensions": "unknown",
+                "decode_error": type(error).__name__}
+
+
 def readable(text):
     """<:name:123> becomes :name:"""
     return EMOJI.sub(r":\2:", text)
